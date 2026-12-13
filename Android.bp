@@ -181,14 +181,6 @@ cc_library_static {
         debuggable: {
             cppflags: ["-D__ANDROID_DEBUGGABLE__"],
         },
-        device_support_hwfde: {
-            cflags: ["-DCONFIG_HW_DISK_ENCRYPTION"],
-            header_libs: ["libcryptfs_hw_headers"],
-            shared_libs: ["libcryptfs_hw"],
-        },
-        device_support_hwfde_perf: {
-            cflags: ["-DCONFIG_HW_DISK_ENCRYPT_PERF"],
-        },
     },
 }
 
@@ -223,9 +215,6 @@ cc_binary {
             static_libs: [
                 "libarcvolume",
             ],
-        },
-        device_support_hwfde: {
-            shared_libs: ["libcryptfs_hw"],
         },
     },
     vintf_fragment_modules: ["android.system.vold-service.xml"],
