@@ -57,8 +57,6 @@ using namespace std::chrono_literals;
 
 #define KEY_LEN_BYTES 16
 
-static int previous_type;
-
 #ifdef CONFIG_HW_DISK_ENCRYPTION
 static void convert_key_to_hex_ascii(const unsigned char *master_key,
                                      unsigned int keysize, char *master_key_ascii);
@@ -66,9 +64,6 @@ static void convert_key_to_hex_ascii(const unsigned char *master_key,
 
 #endif
 
-static char* saved_mount_point;
-static int master_key_saved = 0;
-static struct crypt_persist_data* persist_data = NULL;
 constexpr CryptoType aes_128_cbc = CryptoType()
                                            .set_config_name("AES-128-CBC")
                                            .set_kernel_name("aes-cbc-essiv:sha256")

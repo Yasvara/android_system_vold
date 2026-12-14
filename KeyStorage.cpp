@@ -52,7 +52,6 @@ const KeyAuthentication kEmptyAuthentication{""};
 static constexpr size_t GCM_NONCE_BYTES = 12;
 static constexpr size_t GCM_MAC_BYTES = 16;
 static constexpr size_t SECDISCARDABLE_BYTES = 1 << 14;
-constexpr int EXT4_AES_256_XTS_KEY_SIZE = 64;
 
 static const char* kCurrentVersion = "1";
 static const char* kRmPath = "/system/bin/rm";
@@ -65,8 +64,6 @@ static const char* kFn_keymaster_key_blob_upgraded = "keymaster_key_blob_upgrade
 static const char* kFn_secdiscardable = "secdiscardable";
 static const char* kFn_version = "version";
 // Note: old key directories may contain a file named "stretching".
-
-static const int32_t KM_TAG_FBE_ICE = static_cast<int32_t>(7 << 28) | 16201;
 
 namespace {
 
