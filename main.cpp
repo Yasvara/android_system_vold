@@ -25,6 +25,7 @@
 #include "VolumeManager.h"
 #include "model/Disk.h"
 #include "sehandle.h"
+#include "vold_rs.h"
 
 #include <android-base/logging.h>
 #include <android-base/properties.h>
@@ -195,44 +196,10 @@ static void parse_args(int argc, char** argv) {
     CHECK(android::vold::sFsckUntrustedContext != nullptr);
 }
 
-static void do_coldboot(DIR* d, int lvl) {
-    struct dirent* de;
-    int dfd, fd;
-
-    dfd = dirfd(d);
-
-    fd = openat(dfd, "uevent", O_WRONLY | O_CLOEXEC);
-    if (fd >= 0) {
-        write(fd, "add\n", 4);
-        close(fd);
-    }
-
-    while ((de = readdir(d))) {
-        DIR* d2;
-
-        if (de->d_name[0] == '.') continue;
-
-        if (de->d_type != DT_DIR && lvl > 0) continue;
-
-        fd = openat(dfd, de->d_name, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-        if (fd < 0) continue;
-
-        d2 = fdopendir(fd);
-        if (d2 == 0)
-            close(fd);
-        else {
-            do_coldboot(d2, lvl + 1);
-            closedir(d2);
-        }
-    }
-}
-
 static void coldboot(const char* path) {
     ATRACE_NAME("coldboot");
-    DIR* d = opendir(path);
-    if (d) {
-        do_coldboot(d, 0);
-        closedir(d);
+    if (path != nullptr) {
+        yasvara_vold_coldboot_trigger(reinterpret_cast<const uint8_t*>(path));
     }
 }
 

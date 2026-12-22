@@ -29,6 +29,7 @@
 #include <sys/un.h>
 
 #include "Utils.h"
+#include "vold_rs.h"
 #include "android/os/IVold.h"
 
 #include <android-base/logging.h>
@@ -142,7 +143,9 @@ int main(int argc, char** argv) {
     }
     std::vector<std::string> args(argv + 1, argv + argc);
 
-    if (args.size() > 0 && args[0] == "--wait") {
+    if (args.size() > 0 &&
+        yasvara_vold_vdc_parse_wait_flag(reinterpret_cast<const uint8_t*>(args[0].data()),
+                                         args[0].size())) {
         // Just ignore the --wait flag
         args.erase(args.begin());
     }

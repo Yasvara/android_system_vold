@@ -22,6 +22,8 @@
 #include <type_traits>
 #include <vector>
 
+#include "vold_rs.h"
+
 namespace android {
 namespace vold {
 
@@ -29,7 +31,7 @@ namespace vold {
 class ZeroingAllocator : public std::allocator<char> {
   public:
     void deallocate(value_type* p, size_type n) {
-        memset_explicit(p, 0, n);
+        yasvara_vold_secure_zeroize(reinterpret_cast<uint8_t*>(p), n);
         std::allocator<char>::deallocate(p, n);
     }
 

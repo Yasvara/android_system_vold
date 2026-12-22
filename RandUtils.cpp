@@ -15,8 +15,7 @@
  */
 
 #include "RandUtils.h"
-
-#include <openssl/rand.h>
+#include "vold_rs.h"
 
 namespace android {
 namespace vold {
@@ -27,10 +26,8 @@ status_t ReadRandomBytes(size_t bytes, std::string& out) {
 }
 
 status_t ReadRandomBytes(size_t bytes, char* buf) {
-    if (RAND_bytes(reinterpret_cast<uint8_t*>(buf), bytes) != 1) {
-        return -EIO;
-    }
-    return OK;
+    int32_t rc = yasvara_vold_read_random_bytes(reinterpret_cast<uint8_t*>(buf), bytes);
+    return rc == 0 ? OK : -EIO;
 }
 
 status_t GenerateRandomUuid(std::string& out) {

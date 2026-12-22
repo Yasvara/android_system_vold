@@ -23,6 +23,7 @@
 #include <android-base/stringprintf.h>
 
 #include "Utils.h"
+#include "vold_rs.h"
 
 using android::base::StringPrintf;
 
@@ -31,33 +32,31 @@ namespace vold {
 
 namespace {
 
-static size_t kAppFuseMaxMountPointName = 32;
-
 static android::status_t GetMountPath(uid_t uid, const std::string& name, std::string* path) {
-    if (name.size() > kAppFuseMaxMountPointName) {
-        LOG(ERROR) << "AppFuse mount name is too long.";
+    if (!yasvara_vold_appfuse_validate_name(reinterpret_cast<const uint8_t*>(name.data()),
+                                            name.size())) {
+        LOG(ERROR) << "AppFuse mount name is invalid.";
         return -EINVAL;
-    }
-    for (size_t i = 0; i < name.size(); i++) {
-        if (!isalnum(name[i])) {
-            LOG(ERROR) << "AppFuse mount name contains invalid character.";
-            return -EINVAL;
-        }
     }
     *path = StringPrintf("/mnt/appfuse/%d_%s", uid, name.c_str());
     return android::OK;
 }
 
 static android::status_t Mount(int device_fd, const std::string& path) {
-    const auto opts = StringPrintf(
-        "fd=%i,"
-        "rootmode=40000,"
-        "default_permissions,"
-        "allow_other,"
-        "user_id=0,group_id=0,"
-        "context=\"u:object_r:app_fuse_file:s0\","
-        "fscontext=u:object_r:app_fusefs:s0",
-        device_fd);
+    uint8_t opts_buf[256];
+    ssize_t opts_len = yasvara_vold_appfuse_build_opts(device_fd, 0, 0, opts_buf, sizeof(opts_buf));
+    const std::string opts =
+            opts_len >= 0
+                    ? std::string(reinterpret_cast<const char*>(opts_buf),
+                                  static_cast<size_t>(opts_len))
+                    : StringPrintf("fd=%i,"
+                                   "rootmode=40000,"
+                                   "default_permissions,"
+                                   "allow_other,"
+                                   "user_id=0,group_id=0,"
+                                   "context=\"u:object_r:app_fuse_file:s0\","
+                                   "fscontext=u:object_r:app_fusefs:s0",
+                                   device_fd);
 
     const int result =
         TEMP_FAILURE_RETRY(mount("/dev/fuse", path.c_str(), "fuse",

@@ -40,8 +40,12 @@ cc_defaults {
         "libfs_avb",
         "libfs_mgr",
         "libvold_binder",
+        "libvold_rs",
         "android.system.vold-V1-cpp",
         "libcasefoldingremover",
+    ],
+    header_libs: [
+        "libvold_rs_headers",
     ],
     shared_libs: [
         "android.hardware.boot@1.0",
@@ -184,17 +188,21 @@ cc_library_static {
     },
 }
 
-cc_binary {
+rust_binary {
     name: "vold",
-    defaults: [
-        "vold_default_flags",
-        "vold_default_libs",
-        "keystore2_use_latest_aidl_ndk_shared",
+    defaults: ["yasvara_hw_rust_defaults"],
+    crate_name: "vold",
+    edition: "2021",
+    prefer_rlib: true,
+    srcs: ["rust/src/bin/vold.rs"],
+    rustlibs: [
+        "libvold_rs_rlib",
     ],
-
-    srcs: ["main.cpp"],
-    static_libs: [
-        "libvold",
+    shared_libs: [
+        "libbinder_ndk",
+        "libcrypto",
+        "liblog",
+        "libselinux",
     ],
 
     init_rc: [
@@ -207,68 +215,45 @@ cc_binary {
         "fuseMedia.bpf",
     ],
 
-    product_variables: {
-        arc: {
-            exclude_srcs: [
-                "model/StubVolume.cpp",
-            ],
-            static_libs: [
-                "libarcvolume",
-            ],
-        },
-    },
     vintf_fragment_modules: ["android.system.vold-service.xml"],
 }
 
-cc_binary {
+rust_binary {
     name: "vdc",
-    defaults: ["vold_default_flags"],
-
-    srcs: [
-        "vdc.cpp",
-        "Utils.cpp",
+    defaults: ["yasvara_hw_rust_defaults"],
+    crate_name: "vdc",
+    edition: "2021",
+    prefer_rlib: true,
+    srcs: ["rust/src/bin/vdc.rs"],
+    rustlibs: [
+        "libvold_rs_rlib",
     ],
     shared_libs: [
-        "libbase",
-        "libbinder",
-        "libcutils",
-        "liblogwrap",
-        "libselinux",
-        "libutils",
-    ],
-    static_libs: [
-        "libvold_binder",
+        "libbinder_ndk",
     ],
 }
 
-cc_binary {
+rust_binary {
     name: "secdiscard",
-    defaults: ["vold_default_flags"],
-
-    srcs: [
-        "FileDeviceUtils.cpp",
-        "secdiscard.cpp",
-    ],
-    shared_libs: ["libbase"],
+    defaults: ["yasvara_hw_rust_defaults"],
+    crate_name: "secdiscard",
+    edition: "2021",
+    prefer_rlib: true,
+    srcs: ["rust/src/bin/secdiscard.rs"],
 }
 
-cc_binary {
+rust_binary {
     name: "vold_prepare_subdirs",
-    defaults: ["vold_default_flags"],
-
-    srcs: [
-        "vold_prepare_subdirs.cpp",
-        "Utils.cpp",
+    defaults: ["yasvara_hw_rust_defaults"],
+    crate_name: "vold_prepare_subdirs",
+    edition: "2021",
+    prefer_rlib: true,
+    srcs: ["rust/src/bin/vold_prepare_subdirs.rs"],
+    rustlibs: [
+        "libvold_rs_rlib",
     ],
     shared_libs: [
-        "libbase",
-        "libcutils",
-        "liblogwrap",
         "libselinux",
-        "libutils",
-    ],
-    static_libs: [
-        "libvold_binder",
     ],
 }
 

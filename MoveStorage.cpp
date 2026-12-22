@@ -17,6 +17,7 @@
 #include "MoveStorage.h"
 #include "Utils.h"
 #include "VolumeManager.h"
+#include "vold_rs.h"
 
 #include <android-base/logging.h>
 #include <android-base/properties.h>
@@ -28,9 +29,6 @@
 
 #include <dirent.h>
 #include <sys/wait.h>
-
-#define CONSTRAIN(amount, low, high) \
-    ((amount) < (low) ? (low) : ((amount) > (high) ? (high) : (amount)))
 
 static const char* kPropBlockingExec = "persist.sys.blocking_exec";
 
@@ -113,10 +111,9 @@ static status_t execRm(const std::string& path, int startProgress, int stepProgr
 
         sleep(1);
         uint64_t deltaFreeBytes = GetFreeBytes(path) - startFreeBytes;
-        notifyProgress(
-            startProgress +
-                CONSTRAIN((int)((deltaFreeBytes * stepProgress) / expectedBytes), 0, stepProgress),
-            listener);
+        notifyProgress(yasvara_vold_move_calc_progress(deltaFreeBytes, expectedBytes,
+                                                       startProgress, startProgress + stepProgress),
+                       listener);
     }
     return -1;
 }
@@ -129,7 +126,7 @@ static status_t execCp(const std::string& fromPath, const std::string& toPath, i
     uint64_t expectedBytes = GetTreeBytes(fromPath);
     uint64_t startFreeBytes = GetFreeBytes(toPath);
 
-    if (expectedBytes > startFreeBytes) {
+    if (!yasvara_vold_move_has_enough_space(expectedBytes, startFreeBytes, 0)) {
         LOG(ERROR) << "Data size " << expectedBytes << " is too large to fit in free space "
                    << startFreeBytes;
         return -1;
@@ -167,10 +164,9 @@ static status_t execCp(const std::string& fromPath, const std::string& toPath, i
 
         sleep(1);
         uint64_t deltaFreeBytes = startFreeBytes - GetFreeBytes(toPath);
-        notifyProgress(
-            startProgress +
-                CONSTRAIN((int)((deltaFreeBytes * stepProgress) / expectedBytes), 0, stepProgress),
-            listener);
+        notifyProgress(yasvara_vold_move_calc_progress(deltaFreeBytes, expectedBytes,
+                                                       startProgress, startProgress + stepProgress),
+                       listener);
     }
     return -1;
 }

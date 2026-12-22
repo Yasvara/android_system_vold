@@ -15,6 +15,7 @@
  */
 
 #include "VoldNativeServiceValidation.h"
+#include "vold_rs.h"
 
 #include <android-base/stringprintf.h>
 #include <android-base/strings.h>
@@ -61,73 +62,47 @@ binder::Status CheckUidOrRoot(uid_t expectedUid) {
 }
 
 binder::Status CheckArgumentId(const std::string& id) {
-    if (id.empty()) {
-        return Exception(binder::Status::EX_ILLEGAL_ARGUMENT, "Missing ID");
-    }
-    for (const char& c : id) {
-        if (!std::isalnum(c) && c != ':' && c != ',' && c != ';') {
-            return Exception(binder::Status::EX_ILLEGAL_ARGUMENT,
-                             StringPrintf("ID %s is malformed", id.c_str()));
-        }
-    }
-    return Ok();
+    int32_t rc = yasvara_vold_check_argument_id(reinterpret_cast<const uint8_t*>(id.data()),
+                                                id.size());
+    if (rc == 0) return Ok();
+    if (rc == 1) return Exception(binder::Status::EX_ILLEGAL_ARGUMENT, "Missing ID");
+    return Exception(binder::Status::EX_ILLEGAL_ARGUMENT,
+                     StringPrintf("ID %s is malformed", id.c_str()));
 }
 
 binder::Status CheckArgumentPath(const std::string& path) {
-    if (path.empty()) {
-        return Exception(binder::Status::EX_ILLEGAL_ARGUMENT, "Missing path");
-    }
-    if (path[0] != '/') {
-        return Exception(binder::Status::EX_ILLEGAL_ARGUMENT,
-                         StringPrintf("Path %s is relative", path.c_str()));
-    }
-    if (path.find("/../"sv) != path.npos || android::base::EndsWith(path, "/.."sv)) {
-        return Exception(binder::Status::EX_ILLEGAL_ARGUMENT,
-                         StringPrintf("Path %s is shady", path.c_str()));
-    }
-    for (const char& c : path) {
-        if (c == '\0' || c == '\n') {
+    int32_t rc = yasvara_vold_check_argument_path(reinterpret_cast<const uint8_t*>(path.data()),
+                                                  path.size());
+    switch (rc) {
+        case 0:
+            return Ok();
+        case 1:
+            return Exception(binder::Status::EX_ILLEGAL_ARGUMENT, "Missing path");
+        case 2:
+            return Exception(binder::Status::EX_ILLEGAL_ARGUMENT,
+                             StringPrintf("Path %s is relative", path.c_str()));
+        case 3:
+            return Exception(binder::Status::EX_ILLEGAL_ARGUMENT,
+                             StringPrintf("Path %s is shady", path.c_str()));
+        default:
             return Exception(binder::Status::EX_ILLEGAL_ARGUMENT,
                              StringPrintf("Path %s is malformed", path.c_str()));
-        }
     }
-    return Ok();
 }
 
 binder::Status CheckArgumentHex(const std::string& hex) {
-    // Empty hex strings are allowed
-    for (const char& c : hex) {
-        if (!std::isxdigit(c) && c != ':' && c != '-') {
-            return Exception(binder::Status::EX_ILLEGAL_ARGUMENT,
-                             StringPrintf("Hex %s is malformed", hex.c_str()));
-        }
-    }
-    return Ok();
+    int32_t rc = yasvara_vold_check_argument_hex(reinterpret_cast<const uint8_t*>(hex.data()),
+                                                 hex.size());
+    if (rc == 0) return Ok();
+    return Exception(binder::Status::EX_ILLEGAL_ARGUMENT,
+                     StringPrintf("Hex %s is malformed", hex.c_str()));
 }
 
 binder::Status CheckIncrementalPath(IncrementalPathKind kind, const std::string& path) {
-    if (auto status = CheckArgumentPath(path); !status.isOk()) {
-        return status;
-    }
-    if (kind == IncrementalPathKind::MountSource || kind == IncrementalPathKind::MountTarget ||
-        kind == IncrementalPathKind::Any) {
-        if (android::base::StartsWith(path, "/data/incremental/MT_")) {
-            if (kind != IncrementalPathKind::MountSource &&
-                (android::base::EndsWith(path, "/mount") || path.find("/mount/") != path.npos)) {
-                return Ok();
-            }
-            if (kind != IncrementalPathKind::MountTarget &&
-                (android::base::EndsWith(path, "/backing_store") ||
-                 path.find("/backing_store/") != path.npos)) {
-                return Ok();
-            }
-        }
-    }
-    if (kind == IncrementalPathKind::Bind || kind == IncrementalPathKind::Any) {
-        if (android::base::StartsWith(path, "/data/app/")) {
-            return Ok();
-        }
-    }
+    int32_t rc = yasvara_vold_check_incremental_path(
+            static_cast<int32_t>(kind), reinterpret_cast<const uint8_t*>(path.data()), path.size());
+    if (rc == 0) return Ok();
+    if (rc >= 1 && rc <= 4) return CheckArgumentPath(path);
     return Exception(binder::Status::EX_ILLEGAL_ARGUMENT,
                      StringPrintf("Path '%s' is not allowed", path.c_str()));
 }

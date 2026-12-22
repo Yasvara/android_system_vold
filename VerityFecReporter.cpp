@@ -15,6 +15,7 @@
  */
 
 #include "VerityFecReporter.h"
+#include "vold_rs.h"
 #include <android-base/logging.h>
 #include <android-base/properties.h>
 #include <android-base/strings.h>
@@ -101,6 +102,11 @@ static void DoReportVerityFecStats() {
                 continue;
             }
 
+            yasvara_vold_fec_record_errors(
+                    static_cast<uint64_t>(parsed_status.corrected_blocks > 0
+                                                  ? parsed_status.corrected_blocks
+                                                  : 0),
+                    parsed_status.is_valid ? 0 : 1);
             android::vold::stats::stats_write(
                     android::vold::stats::DM_VERITY_FEC_REPORTED, partitionEnum, verity_status,
                     parsed_status.corrected_blocks, parsed_status.fec_enabled);

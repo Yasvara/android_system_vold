@@ -43,6 +43,7 @@
 #include "Loop.h"
 #include "VoldUtil.h"
 #include "sehandle.h"
+#include "vold_rs.h"
 
 using namespace std::literals;
 using android::base::StringPrintf;
@@ -64,7 +65,11 @@ int Loop::create(const std::string& target, std::string& out_device) {
         return -errno;
     }
 
-    out_device = StringPrintf("/dev/block/loop%d", num);
+    uint8_t loop_path[64];
+    ssize_t lp_len = yasvara_vold_loop_format_path(num, loop_path, sizeof(loop_path));
+    out_device = lp_len >= 0 ? std::string(reinterpret_cast<const char*>(loop_path),
+                                           static_cast<size_t>(lp_len))
+                             : StringPrintf("/dev/block/loop%d", num);
 
     unique_fd target_fd;
     for (size_t i = 0; i != kLoopDeviceRetryAttempts; ++i) {
@@ -113,7 +118,7 @@ int Loop::destroyByDevice(const char* loopDevice) {
         return -1;
     }
 
-    if (ioctl(device_fd, LOOP_CLR_FD, 0) < 0) {
+    if (yasvara_vold_loop_clear_fd(device_fd) < 0) {
         PLOG(ERROR) << "Failed to destroy " << loopDevice;
         close(device_fd);
         return -1;

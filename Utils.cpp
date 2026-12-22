@@ -15,6 +15,7 @@
  */
 
 #include "Utils.h"
+#include "vold_rs.h"
 
 #include "Process.h"
 #include "sehandle.h"
@@ -81,7 +82,6 @@ static const char* kBlkidPath = "/system/bin/blkid";
 static const char* kKeyPath = "/data/misc/vold";
 
 static const char* kProcDevices = "/proc/devices";
-static const char* kProcFilesystems = "/proc/filesystems";
 
 static const char* kAndroidDir = "/Android/";
 static const char* kAppDataDir = "/Android/data/";
@@ -96,6 +96,14 @@ static const char* kMediaProviderAppCtx = "u:r:mediaprovider_app:";
 static std::mutex kSecurityLock;
 
 std::string GetFuseMountPathForUser(userid_t user_id, const std::string& relative_upper_path) {
+    uint8_t buf[256];
+    ssize_t n = yasvara_vold_build_fuse_mount_path(
+            static_cast<uint32_t>(user_id),
+            reinterpret_cast<const uint8_t*>(relative_upper_path.data()),
+            relative_upper_path.size(), buf, sizeof(buf));
+    if (n >= 0) {
+        return std::string(reinterpret_cast<const char*>(buf), static_cast<size_t>(n));
+    }
     return StringPrintf("/mnt/user/%d/%s", user_id, relative_upper_path.c_str());
 }
 
@@ -633,22 +641,14 @@ status_t CreateDir(const std::string& dir, mode_t mode) {
 }
 
 bool FindValue(const std::string& raw, const std::string& key, std::string* value) {
-    auto qual = key + "=\"";
     size_t start = 0;
-    while (true) {
-        start = raw.find(qual, start);
-        if (start == std::string::npos) return false;
-        if (start == 0 || raw[start - 1] == ' ') {
-            break;
-        }
-        start += 1;
+    size_t len = 0;
+    if (!yasvara_vold_find_value(reinterpret_cast<const uint8_t*>(raw.data()), raw.size(),
+                                 reinterpret_cast<const uint8_t*>(key.data()), key.size(), &start,
+                                 &len)) {
+        return false;
     }
-    start += qual.length();
-
-    auto end = raw.find("\"", start);
-    if (end == std::string::npos) return false;
-
-    *value = raw.substr(start, end - start);
+    *value = raw.substr(start, len);
     return true;
 }
 
@@ -906,71 +906,50 @@ pid_t ForkExecvpAsync(const std::vector<std::string>& args, char* context) {
 
 status_t HexToStr(const std::string& hex, std::string& str) {
     str.clear();
-    bool even = true;
-    char cur = 0;
-    for (size_t i = 0; i < hex.size(); i++) {
-        int val = 0;
-        switch (hex[i]) {
-            // clang-format off
-            case ' ': case '-': case ':': continue;
-            case 'f': case 'F': val = 15; break;
-            case 'e': case 'E': val = 14; break;
-            case 'd': case 'D': val = 13; break;
-            case 'c': case 'C': val = 12; break;
-            case 'b': case 'B': val = 11; break;
-            case 'a': case 'A': val = 10; break;
-            case '9': val = 9; break;
-            case '8': val = 8; break;
-            case '7': val = 7; break;
-            case '6': val = 6; break;
-            case '5': val = 5; break;
-            case '4': val = 4; break;
-            case '3': val = 3; break;
-            case '2': val = 2; break;
-            case '1': val = 1; break;
-            case '0': val = 0; break;
-            default: return -EINVAL;
-                // clang-format on
-        }
-
-        if (even) {
-            cur = val << 4;
-        } else {
-            cur += val;
-            str.push_back(cur);
-            cur = 0;
-        }
-        even = !even;
+    if (hex.empty()) return OK;
+    std::string out(hex.size() / 2, '\0');
+    ssize_t n = yasvara_vold_hex_to_bytes(reinterpret_cast<const uint8_t*>(hex.data()), hex.size(),
+                                          reinterpret_cast<uint8_t*>(out.data()), out.size());
+    if (n < 0) {
+        return -EINVAL;
     }
-    return even ? OK : -EINVAL;
+    out.resize(static_cast<size_t>(n));
+    str = std::move(out);
+    return OK;
 }
 
-static const char* kLookup = "0123456789abcdef";
-
 status_t StrToHex(const std::string& str, std::string& hex) {
-    hex.clear();
-    for (size_t i = 0; i < str.size(); i++) {
-        hex.push_back(kLookup[(str[i] & 0xF0) >> 4]);
-        hex.push_back(kLookup[str[i] & 0x0F]);
-    }
-    return OK;
+    hex.resize(str.size() * 2);
+    if (str.empty()) return OK;
+    ssize_t n = yasvara_vold_bytes_to_hex(reinterpret_cast<const uint8_t*>(str.data()), str.size(),
+                                          reinterpret_cast<uint8_t*>(hex.data()), hex.size(),
+                                          false);
+    return n < 0 ? -EINVAL : OK;
 }
 
 status_t StrToHex(const KeyBuffer& str, KeyBuffer& hex) {
-    hex.clear();
-    for (size_t i = 0; i < str.size(); i++) {
-        hex.push_back(kLookup[(str.data()[i] & 0xF0) >> 4]);
-        hex.push_back(kLookup[str.data()[i] & 0x0F]);
-    }
-    return OK;
+    hex.resize(str.size() * 2);
+    if (str.empty()) return OK;
+    ssize_t n = yasvara_vold_bytes_to_hex(reinterpret_cast<const uint8_t*>(str.data()), str.size(),
+                                          reinterpret_cast<uint8_t*>(hex.data()), hex.size(),
+                                          false);
+    return n < 0 ? -EINVAL : OK;
 }
 
 status_t NormalizeHex(const std::string& in, std::string& out) {
-    std::string tmp;
-    if (HexToStr(in, tmp)) {
+    if (in.empty()) {
+        out.clear();
+        return OK;
+    }
+    std::string tmp(in.size(), '\0');
+    ssize_t n = yasvara_vold_normalize_hex(reinterpret_cast<const uint8_t*>(in.data()), in.size(),
+                                           reinterpret_cast<uint8_t*>(tmp.data()), tmp.size());
+    if (n < 0) {
         return -EINVAL;
     }
-    return StrToHex(tmp, out);
+    tmp.resize(static_cast<size_t>(n));
+    out = std::move(tmp);
+    return OK;
 }
 
 status_t GetBlockDevSize(int fd, uint64_t* size) {
@@ -1069,13 +1048,7 @@ int64_t calculate_dir_size(int dfd) {
 }
 
 uint64_t GetTreeBytes(const std::string& path) {
-    int dirfd = open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (dirfd < 0) {
-        PLOG(WARNING) << "Failed to open " << path;
-        return -1;
-    } else {
-        return calculate_dir_size(dirfd);
-    }
+    return yasvara_vold_get_tree_bytes(reinterpret_cast<const uint8_t*>(path.c_str()));
 }
 
 // TODO: Use a better way to determine if it's media provider app.
@@ -1092,16 +1065,11 @@ bool IsFuseDaemon(const pid_t pid) {
 }
 
 bool IsFilesystemSupported(const std::string& fsType) {
-    std::string supported;
-    if (!ReadFileToString(kProcFilesystems, &supported)) {
-        PLOG(ERROR) << "Failed to read supported filesystems";
-        return false;
-    }
-
     /* fuse filesystems */
-    supported.append("fuse\tntfs\n");
-
-    return supported.find(fsType + "\n") != std::string::npos;
+    if (fsType == "ntfs") {
+        return true;
+    }
+    return yasvara_vold_is_filesystem_supported(reinterpret_cast<const uint8_t*>(fsType.c_str()));
 }
 
 bool IsSdcardfsUsed() {
@@ -1150,65 +1118,77 @@ std::string BuildKeyPath(const std::string& partGuid) {
     return StringPrintf("%s/expand_%s.key", kKeyPath, partGuid.c_str());
 }
 
+static std::string buildUserPathRs(int32_t kind, const std::string& volumeUuid, userid_t userId) {
+    if (!volumeUuid.empty()) {
+        CHECK(isValidFilename(volumeUuid));
+    }
+    uint8_t buf[256];
+    ssize_t n = yasvara_vold_build_user_path(
+            kind, reinterpret_cast<const uint8_t*>(volumeUuid.data()), volumeUuid.size(),
+            static_cast<uint32_t>(userId), buf, sizeof(buf));
+    if (n >= 0) {
+        return std::string(reinterpret_cast<const char*>(buf), static_cast<size_t>(n));
+    }
+    return "";
+}
+
 std::string BuildDataSystemLegacyPath(userid_t userId) {
-    return StringPrintf("%s/system/users/%u", BuildDataPath("").c_str(), userId);
+    return buildUserPathRs(10, "", userId);
 }
 
 std::string BuildDataSystemCePath(userid_t userId) {
-    return StringPrintf("%s/system_ce/%u", BuildDataPath("").c_str(), userId);
+    return buildUserPathRs(5, "", userId);
 }
 
 std::string BuildDataSystemDePath(userid_t userId) {
-    return StringPrintf("%s/system_de/%u", BuildDataPath("").c_str(), userId);
+    return buildUserPathRs(6, "", userId);
 }
 
 // Keep in sync with installd (frameworks/native/cmds/installd/utils.h)
 std::string BuildDataProfilesDePath(userid_t userId) {
-    return StringPrintf("%s/misc/profiles/cur/%u", BuildDataPath("").c_str(), userId);
+    return buildUserPathRs(9, "", userId);
 }
 
 std::string BuildDataVendorCePath(userid_t userId) {
-    return StringPrintf("%s/vendor_ce/%u", BuildDataPath("").c_str(), userId);
+    return buildUserPathRs(7, "", userId);
 }
 
 std::string BuildDataVendorDePath(userid_t userId) {
-    return StringPrintf("%s/vendor_de/%u", BuildDataPath("").c_str(), userId);
+    return buildUserPathRs(8, "", userId);
 }
 
 std::string BuildDataPath(const std::string& volumeUuid) {
     // TODO: unify with installd path generation logic
-    if (volumeUuid.empty()) {
-        return "/data";
-    } else {
+    if (!volumeUuid.empty()) {
         CHECK(isValidFilename(volumeUuid));
-        return StringPrintf("/mnt/expand/%s", volumeUuid.c_str());
     }
+    uint8_t buf[256];
+    ssize_t n = yasvara_vold_build_data_path(reinterpret_cast<const uint8_t*>(volumeUuid.data()),
+                                             volumeUuid.size(), buf, sizeof(buf));
+    if (n >= 0) {
+        return std::string(reinterpret_cast<const char*>(buf), static_cast<size_t>(n));
+    }
+    return volumeUuid.empty() ? "/data" : StringPrintf("/mnt/expand/%s", volumeUuid.c_str());
 }
 
 std::string BuildDataMediaCePath(const std::string& volumeUuid, userid_t userId) {
-    // TODO: unify with installd path generation logic
-    std::string data(BuildDataPath(volumeUuid));
-    return StringPrintf("%s/media/%u", data.c_str(), userId);
+    return buildUserPathRs(2, volumeUuid, userId);
 }
 
 std::string BuildDataMiscCePath(const std::string& volumeUuid, userid_t userId) {
-    return StringPrintf("%s/misc_ce/%u", BuildDataPath(volumeUuid).c_str(), userId);
+    return buildUserPathRs(3, volumeUuid, userId);
 }
 
 std::string BuildDataMiscDePath(const std::string& volumeUuid, userid_t userId) {
-    return StringPrintf("%s/misc_de/%u", BuildDataPath(volumeUuid).c_str(), userId);
+    return buildUserPathRs(4, volumeUuid, userId);
 }
 
 std::string BuildDataUserCePath(const std::string& volumeUuid, userid_t userId) {
-    // TODO: unify with installd path generation logic
-    std::string data(BuildDataPath(volumeUuid));
-    return StringPrintf("%s/user/%u", data.c_str(), userId);
+    return buildUserPathRs(0, volumeUuid, userId);
 }
 
 std::string BuildDataUserDePath(const std::string& volumeUuid, userid_t userId) {
-    // TODO: unify with installd path generation logic
-    std::string data(BuildDataPath(volumeUuid));
-    return StringPrintf("%s/user_de/%u", data.c_str(), userId);
+    return buildUserPathRs(1, volumeUuid, userId);
 }
 
 dev_t GetDevice(const std::string& path) {
@@ -1316,51 +1296,7 @@ status_t UnmountTree(const std::string& mountPoint) {
 }
 
 bool IsDotOrDotDot(const struct dirent& ent) {
-    return strcmp(ent.d_name, ".") == 0 || strcmp(ent.d_name, "..") == 0;
-}
-
-static status_t delete_dir_contents(DIR* dir) {
-    // Shamelessly borrowed from android::installd
-    int dfd = dirfd(dir);
-    if (dfd < 0) {
-        return -errno;
-    }
-
-    status_t result = OK;
-    struct dirent* de;
-    while ((de = readdir(dir))) {
-        const char* name = de->d_name;
-        if (de->d_type == DT_DIR) {
-            /* always skip "." and ".." */
-            if (IsDotOrDotDot(*de)) continue;
-
-            android::base::unique_fd subfd(
-                openat(dfd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
-            if (subfd.get() == -1) {
-                PLOG(ERROR) << "Couldn't openat " << name;
-                result = -errno;
-                continue;
-            }
-            std::unique_ptr<DIR, decltype(&closedir)> subdirp(
-                android::base::Fdopendir(std::move(subfd)), closedir);
-            if (!subdirp) {
-                PLOG(ERROR) << "Couldn't fdopendir " << name;
-                result = -errno;
-                continue;
-            }
-            result = delete_dir_contents(subdirp.get());
-            if (unlinkat(dfd, name, AT_REMOVEDIR) < 0) {
-                PLOG(ERROR) << "Couldn't unlinkat " << name;
-                result = -errno;
-            }
-        } else {
-            if (unlinkat(dfd, name, 0) < 0) {
-                PLOG(ERROR) << "Couldn't unlinkat " << name;
-                result = -errno;
-            }
-        }
-    }
-    return result;
+    return yasvara_vold_is_dot_or_dotdot(reinterpret_cast<const uint8_t*>(ent.d_name));
 }
 
 status_t DeleteDirContentsAndDir(const std::string& pathname) {
@@ -1377,16 +1313,12 @@ status_t DeleteDirContentsAndDir(const std::string& pathname) {
 }
 
 status_t DeleteDirContents(const std::string& pathname) {
-    // Shamelessly borrowed from android::installd
-    std::unique_ptr<DIR, decltype(&closedir)> dirp(opendir(pathname.c_str()), closedir);
-    if (!dirp) {
-        if (errno == ENOENT) {
-            return OK;
-        }
-        PLOG(ERROR) << "Failed to opendir " << pathname;
-        return -errno;
+    int32_t rc = yasvara_vold_delete_dir_contents(
+            reinterpret_cast<const uint8_t*>(pathname.c_str()), false);
+    if (rc == -ENOENT) {
+        return OK;
     }
-    return delete_dir_contents(dirp.get());
+    return rc;
 }
 
 // TODO(118708649): fix duplication with init/util.h

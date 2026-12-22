@@ -40,6 +40,7 @@
 
 #include "Process.h"
 #include "Utils.h"
+#include "vold_rs.h"
 
 using android::base::StringPrintf;
 
@@ -47,34 +48,16 @@ namespace android {
 namespace vold {
 
 static bool checkMaps(const std::string& path, const std::vector<std::string>& prefixes) {
-    bool found = false;
-    auto file = std::unique_ptr<FILE, decltype(&fclose)>{fopen(path.c_str(), "re"), fclose};
-    if (!file) {
+    if (prefixes.empty()) {
         return false;
     }
-
-    char* buf = nullptr;
-    size_t len = 0;
-    while (getline(&buf, &len, file.get()) != -1) {
-        std::string line(buf);
-        std::string::size_type pos = line.find('/');
-        if (pos != std::string::npos) {
-            line = line.substr(pos);
-            for (const auto& prefix : prefixes) {
-                if (android::base::StartsWith(line, prefix)) {
-                    LOG(WARNING) << "Found map " << path << " referencing " << line;
-                    found = true;
-                    break;
-                }
-            }
-            if (found) {
-                break;
-            }
-        }
+    std::vector<const uint8_t*> ptrs;
+    ptrs.reserve(prefixes.size());
+    for (const auto& p : prefixes) {
+        ptrs.push_back(reinterpret_cast<const uint8_t*>(p.c_str()));
     }
-    free(buf);
-
-    return found;
+    return yasvara_vold_check_maps_prefix(reinterpret_cast<const uint8_t*>(path.c_str()),
+                                          ptrs.data(), ptrs.size());
 }
 
 static bool checkSymlink(const std::string& path, const std::vector<std::string>& prefixes) {

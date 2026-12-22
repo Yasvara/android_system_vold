@@ -1,0 +1,119 @@
+// Copyright (C) 2026 Yasvara OS
+// SPDX-License-Identifier: Apache-2.0
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+cc_library_headers {
+    name: "libvold_rs_headers",
+    export_include_dirs: ["include"],
+    host_supported: true,
+    recovery_available: true,
+    target: {
+        darwin: {
+            enabled: false,
+        },
+    },
+}
+
+cc_library_static {
+    name: "libvold_sys_shim",
+    srcs: ["shim/vold_sys_shim.cpp"],
+    local_include_dirs: ["shim"],
+    cflags: [
+        "-Wall",
+        "-Werror",
+        "-Wextra",
+        "-Wno-unused-parameter",
+    ],
+    static_libs: [
+        "libasync_safe",
+        "libavb",
+        "libbootloader_message",
+        "libcasefoldingremover",
+        "libdm",
+        "libext2_uuid",
+        "libfs_avb",
+        "libfs_mgr",
+    ],
+    shared_libs: [
+        "android.hardware.boot@1.0",
+        "android.hardware.boot-V1-ndk",
+        "libbase",
+        "libbinder",
+        "libbinder_ndk",
+        "libboot_control_client",
+        "libcrypto",
+        "libcrypto_utils",
+        "libcutils",
+        "libext4_utils",
+        "libgsi",
+        "libhidlbase",
+        "libincfs",
+        "liblog",
+        "libselinux",
+        "libutils",
+    ],
+}
+
+rust_ffi_static {
+    name: "libvold_rs",
+    defaults: ["yasvara_hw_rust_defaults"],
+    crate_name: "vold_rs",
+    edition: "2021",
+    srcs: ["src/lib.rs"],
+    host_supported: true,
+    vendor_available: false,
+    target: {
+        darwin: {
+            enabled: false,
+        },
+    },
+}
+
+rust_library_rlib {
+    name: "libvold_rs_rlib",
+    defaults: ["yasvara_hw_rust_defaults"],
+    crate_name: "vold_rs",
+    edition: "2021",
+    srcs: ["src/lib.rs"],
+    static_libs: [
+        "libvold_sys_shim",
+        "libasync_safe",
+        "libavb",
+        "libbootloader_message",
+        "libcasefoldingremover",
+        "libdm",
+        "libext2_uuid",
+        "libfs_avb",
+        "libfs_mgr",
+    ],
+    shared_libs: [
+        "android.hardware.boot@1.0",
+        "android.hardware.boot-V1-ndk",
+        "libbase",
+        "libbinder",
+        "libbinder_ndk",
+        "libboot_control_client",
+        "libc++",
+        "libcrypto",
+        "libcrypto_utils",
+        "libcutils",
+        "libext4_utils",
+        "libgsi",
+        "libhidlbase",
+        "libincfs",
+        "liblog",
+        "libselinux",
+        "libutils",
+    ],
+}
+
+rust_test_host {
+    name: "libvold_rs_test",
+    crate_name: "vold_rs",
+    edition: "2021",
+    srcs: ["src/lib.rs"],
+    test_suites: ["general-tests"],
+}
